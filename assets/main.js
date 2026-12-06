@@ -11,7 +11,13 @@
 (function () {
   const API = 'https://api.fxtwitter.com';
   const PROXY = 'https://api.allorigins.win/raw?url=';
-  const EXAMPLE = 'https://x.com/elonmusk/status/1949938925163962634';
+  const PREFS_KEY = 'xsnap:prefs';
+
+  /* 「试一个」cycles through these; each one shows off something different. */
+  const EXAMPLES = [
+    { url: 'https://x.com/rbcvq91/status/2129143258924417309', translate: true }, // Japanese → translation
+    { url: 'https://x.com/elonmusk/status/1949938925163962634' }                  // photo
+  ];
 
   /*
    * Patterns are SVG data-URI tiles, not CSS gradients. html2canvas never paints
@@ -24,19 +30,19 @@
   }
 
   const BG_PRESETS = [
-    { id: 'paper',  name: '纸',   bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)' },
-    { id: 'white',  name: '白',   bg: '#ffffff', wm: 'rgba(17,17,17,0.34)' },
-    { id: 'ink',    name: '墨',   bg: '#131313', wm: 'rgba(255,255,255,0.46)' },
-    { id: 'indigo', name: '靛',   bg: '#1d3bff', wm: 'rgba(255,255,255,0.7)' },
-    { id: 'blush',  name: '粉',   bg: '#ffd9e0', wm: 'rgba(17,17,17,0.42)' },
-    { id: 'sand',   name: '沙',   bg: '#e6ddca', wm: 'rgba(17,17,17,0.42)' },
-    { id: 'dots',   name: '点阵', bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)',
+    { id: 'paper',  bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)' },
+    { id: 'white',  bg: '#ffffff', wm: 'rgba(17,17,17,0.34)' },
+    { id: 'ink',    bg: '#131313', wm: 'rgba(255,255,255,0.46)' },
+    { id: 'indigo', bg: '#1d3bff', wm: 'rgba(255,255,255,0.7)' },
+    { id: 'blush',  bg: '#ffd9e0', wm: 'rgba(17,17,17,0.42)' },
+    { id: 'sand',   bg: '#e6ddca', wm: 'rgba(17,17,17,0.42)' },
+    { id: 'dots',   bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)',
       tile: { w: 14, h: 14, svg: "<circle cx='7' cy='7' r='1' fill='#1d3bff' fill-opacity='0.34'/>" } },
-    { id: 'grid',   name: '方格', bg: '#ffffff', wm: 'rgba(17,17,17,0.34)',
+    { id: 'grid',   bg: '#ffffff', wm: 'rgba(17,17,17,0.34)',
       tile: { w: 24, h: 24,
         svg: "<rect width='24' height='1' fill='#111111' fill-opacity='0.09'/>" +
              "<rect width='1' height='24' fill='#111111' fill-opacity='0.09'/>" } },
-    { id: 'stripe', name: '斜纹', bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)',
+    { id: 'stripe', bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)',
       tile: { w: 9, h: 9, svg: "<path d='M0 9 L9 0' stroke='#111111' stroke-opacity='0.10' stroke-width='1'/>" } }
   ];
 
@@ -55,6 +61,7 @@
     stats: true,
     watermark: true,
     translate: 'off',
+    format: 'png',
     root: null
   };
 
@@ -235,23 +242,56 @@
 
     loadImage(img, src);
     cell.appendChild(img);
+
+    const kind = intrinsic && intrinsic.kind;
+    if (kind === 'video') cell.appendChild(playMark(Math.min(cw, ch)));
+    else if (kind === 'gif') cell.appendChild(gifMark());
     return cell;
+  }
+
+  /* A round play button, sized to the cell, so a video still reads as video. */
+  function playMark(side) {
+    const d = Math.round(Math.max(30, Math.min(64, side * 0.22)));
+    const el = document.createElement('div');
+    el.className = 'media-play';
+    el.style.cssText =
+      `width:${d}px;height:${d}px;left:50%;top:50%;margin-left:${-d / 2}px;margin-top:${-d / 2}px`;
+    el.innerHTML =
+      '<svg viewBox="0 0 24 24" width="' + Math.round(d * 0.42) + '" height="' + Math.round(d * 0.42) + '">' +
+      '<path d="M7 4.5v15l13-7.5z" fill="#ffffff"/></svg>';
+    return el;
+  }
+
+  function gifMark() {
+    const el = document.createElement('div');
+    el.className = 'media-gif';
+    el.textContent = 'GIF';
+    return el;
   }
 
   /* ── media ────────────────────────────────────────────────────────────── */
 
+  /*
+   * Photos, videos and GIFs in posting order. `media.all` keeps that order;
+   * older responses only have the split lists. Videos and GIFs are shown as
+   * their thumbnail plus a marker. Mosaics duplicate the photos — skipped.
+   */
   function mediaItems(media) {
     if (!media) return [];
-    const out = [];
-    (media.photos || []).forEach((p) => {
-      out.push({ src: p.url, width: p.width, height: p.height });
-    });
-    if (!out.length && media.videos && media.videos.length) {
-      media.videos.forEach((v) => {
-        if (v.thumbnail_url) out.push({ src: v.thumbnail_url, width: v.width, height: v.height });
-      });
-    }
-    return out;
+    const toItem = (m) => {
+      if (!m || m.type === 'mosaic_photo') return null;
+      const still = (u) => u && !/\.(mp4|m3u8|webm)(\?|$)/i.test(u);
+      if (m.type === 'video' || m.type === 'gif') {
+        const src = m.thumbnail_url || (still(m.url) ? m.url : null);
+        return src ? { src, width: m.width, height: m.height, kind: m.type } : null;
+      }
+      return still(m.url) ? { src: m.url, width: m.width, height: m.height, kind: 'photo' } : null;
+    };
+
+    let list = Array.isArray(media.all) && media.all.length
+      ? media.all
+      : [].concat(media.photos || [], media.videos || []);
+    return list.map(toItem).filter(Boolean);
   }
 
   function renderMedia(media, wrap, opts) {
@@ -316,6 +356,153 @@
     }
 
     cells.forEach((c) => wrap.appendChild(c));
+  }
+
+  /* ── rich text ────────────────────────────────────────────────────────── */
+
+  function decodeEntities(str) {
+    return str
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
+  }
+
+  /*
+   * Rebuild the text from `raw_text` + facets so mentions, hashtags and links
+   * can be coloured. Indices are UTF-16 offsets, which is what JS strings use.
+   * Media links (pic.x.com) are dropped — the pictures are on the card already.
+   * Anything unexpected falls back to the plain `text` field.
+   */
+  function renderRich(el, raw, plain) {
+    el.textContent = '';
+    if (!raw || typeof raw.text !== 'string' || !Array.isArray(raw.facets)) {
+      el.textContent = plain || '';
+      return;
+    }
+
+    const src = raw.text;
+    const range = Array.isArray(raw.display_text_range) ? raw.display_text_range : [0, src.length];
+    const start = Math.max(0, range[0] || 0);
+    const end = Math.min(src.length, range[1] == null ? src.length : range[1]);
+
+    const facets = raw.facets
+      .filter((f) => f && Array.isArray(f.indices) && f.indices[0] >= start && f.indices[1] <= src.length)
+      .sort((a, b) => a.indices[0] - b.indices[0]);
+
+    const frag = document.createDocumentFragment();
+    const text = (str) => { if (str) frag.appendChild(document.createTextNode(decodeEntities(str))); };
+    const span = (str, cls) => {
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = decodeEntities(str);
+      frag.appendChild(s);
+    };
+
+    let cur = start;
+    for (const f of facets) {
+      const [a, b] = f.indices;
+      if (a < cur) continue; // overlapping facet — skip it
+      if (a >= end) break; // trailing media / quote links sit past the display range
+      text(src.slice(cur, Math.min(a, end)));
+      const orig = src.slice(a, b);
+      switch (f.type) {
+        case 'media':
+          break;
+        case 'url':
+          span(f.display || f.replacement || orig, 'rt-link');
+          break;
+        case 'mention':
+        case 'hashtag':
+        case 'cashtag':
+          span(orig, 'rt-link');
+          break;
+        case 'bold':
+          span(orig, 'rt-bold');
+          break;
+        case 'italic':
+          span(orig, 'rt-italic');
+          break;
+        default:
+          text(orig);
+      }
+      cur = Math.max(cur, b);
+    }
+    if (cur < end) text(src.slice(cur, end));
+
+    // Trim whitespace left behind by a dropped trailing media link.
+    const last = frag.lastChild;
+    if (last && last.nodeType === 3) last.nodeValue = last.nodeValue.replace(/\s+$/, '');
+
+    el.appendChild(frag);
+    if (!el.textContent.trim() && plain) el.textContent = plain;
+  }
+
+  /* ── poll & community note ────────────────────────────────────────────── */
+
+  function pollTimeLeft(poll) {
+    const ends = new Date(poll.ends_at);
+    const ms = ends.getTime() - Date.now();
+    if (isNaN(ms) || ms <= 0) return t('pollFinal');
+    const units = [['day', 864e5], ['hour', 36e5], ['minute', 6e4]];
+    for (const [unit, size] of units) {
+      if (ms >= size || unit === 'minute') {
+        const n = Math.max(1, Math.floor(ms / size));
+        let label;
+        try {
+          label = new Intl.NumberFormat(state.lang === 'zh' ? 'zh-CN' : 'en', {
+            style: 'unit', unit, unitDisplay: 'long'
+          }).format(n);
+        } catch (e) {
+          label = n + ' ' + unit + (n > 1 ? 's' : '');
+        }
+        return t('pollLeft').replace('{t}', label);
+      }
+    }
+    return '';
+  }
+
+  function renderPoll(box, poll) {
+    box.innerHTML = '';
+    if (!poll || !Array.isArray(poll.choices) || !poll.choices.length) { box.hidden = true; return; }
+
+    const top = Math.max.apply(null, poll.choices.map((c) => c.percentage || 0));
+    poll.choices.forEach((c) => {
+      const pct = Math.max(0, Math.min(100, Number(c.percentage) || 0));
+      const row = document.createElement('div');
+      row.className = 'poll__row' + (pct === top && top > 0 ? ' is-top' : '');
+
+      const bar = document.createElement('div');
+      bar.className = 'poll__bar';
+      bar.style.width = pct + '%';
+
+      const label = document.createElement('span');
+      label.className = 'poll__label';
+      label.textContent = c.label;
+
+      const val = document.createElement('span');
+      val.className = 'poll__pct';
+      val.textContent = (Math.round(pct * 10) / 10) + '%';
+
+      row.appendChild(bar);
+      row.appendChild(label);
+      row.appendChild(val);
+      box.appendChild(row);
+    });
+
+    const foot = document.createElement('div');
+    foot.className = 'poll__foot';
+    const votes = t('pollVotes').replace('{n}', fmtCount(poll.total_votes) || '0');
+    foot.textContent = votes + ' · ' + pollTimeLeft(poll);
+    box.appendChild(foot);
+    box.hidden = false;
+  }
+
+  function renderNote(box, note) {
+    if (!note || !note.text) { box.hidden = true; return; }
+    box.querySelector('.card__note-head').textContent = t('noteTitle');
+    renderRich(box.querySelector('.card__note-text'),
+      Array.isArray(note.facets) ? { text: note.text, facets: note.facets } : null, note.text);
+    box.hidden = false;
   }
 
   /* ── translation ──────────────────────────────────────────────────────── */
@@ -421,7 +608,7 @@
 
   /* ── card ─────────────────────────────────────────────────────────────── */
 
-  const CARD_VARS = ['--c-bg', '--c-fg', '--c-muted', '--c-line', '--c-edge', '--c-quote', '--c-tr'];
+  const CARD_VARS = ['--c-bg', '--c-fg', '--c-muted', '--c-line', '--c-edge', '--c-quote', '--c-tr', '--c-link', '--c-poll'];
 
   function applyCardStyle(cardEl) {
     cardEl.className = 'card';
@@ -436,7 +623,12 @@
       cardEl.style.setProperty('--c-line', pal.line);
       cardEl.style.setProperty('--c-edge', pal.edge);
       cardEl.style.setProperty('--c-quote', pal.quote);
-      if (luma(state.card.color) <= 0.42) cardEl.style.setProperty('--c-tr', pal.muted);
+      if (luma(state.card.color) <= 0.42) {
+        // The cobalt accent disappears on dark cards — lean on the light ink instead.
+        cardEl.style.setProperty('--c-tr', pal.muted);
+        cardEl.style.setProperty('--c-link', pal.fg);
+        cardEl.style.setProperty('--c-poll', 'rgba(255,255,255,0.16)');
+      }
     } else if (mode === 'cream' || mode === 'ink') {
       cardEl.classList.add('card--' + mode);
     }
@@ -477,7 +669,22 @@
 
     if (author.avatar_url) loadImage(card.querySelector('.card__avatar'), author.avatar_url);
 
-    card.querySelector('.card__text').textContent = core.text || '';
+    const textEl = card.querySelector('.card__text');
+    renderRich(textEl, core.raw_text, core.text);
+    textEl.hidden = !textEl.textContent;
+
+    if (core.replying_to) {
+      const reply = card.querySelector('.card__reply');
+      reply.textContent = t('replyingTo') + ' ';
+      const who = document.createElement('span');
+      who.className = 'rt-link';
+      who.textContent = '@' + core.replying_to;
+      reply.appendChild(who);
+      reply.hidden = false;
+    }
+
+    renderPoll(card.querySelector('.card__poll'), core.poll);
+    renderNote(card.querySelector('.card__note'), core.community_note);
 
     if (core.quote) {
       const q = core.quote;
@@ -485,7 +692,7 @@
       card.querySelector('.card__quote').hidden = false;
       card.querySelector('.card__quote-name').textContent = qa.name || '—';
       card.querySelector('.card__quote-handle').textContent = '@' + (qa.screen_name || '');
-      card.querySelector('.card__quote-text').textContent = q.text || '';
+      renderRich(card.querySelector('.card__quote-text'), q.raw_text, q.text);
       if (qa.avatar_url) loadImage(card.querySelector('.card__quote-avatar'), qa.avatar_url);
     }
 
@@ -588,7 +795,7 @@
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'swatch';
-    b.title = preset.name;
+    b.title = t('bg_' + preset.id);
     b.dataset.index = i;
 
     if (preset.tile) {
@@ -625,7 +832,7 @@
     const custom = document.createElement('button');
     custom.type = 'button';
     custom.className = 'swatch swatch--custom';
-    custom.title = '自定义';
+    custom.title = t('custom');
     custom.dataset.index = 'custom';
     custom.textContent = '+';
     custom.addEventListener('click', () => {
@@ -641,7 +848,7 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'swatch';
-      b.title = p.id;
+      b.title = t('card_' + p.id);
       b.dataset.mode = p.mode;
       b.style.background = p.preview;
       b.addEventListener('click', () => selectCard(p.mode, p.preview));
@@ -651,7 +858,7 @@
     const cc = document.createElement('button');
     cc.type = 'button';
     cc.className = 'swatch swatch--custom';
-    cc.title = '自定义';
+    cc.title = t('custom');
     cc.dataset.mode = 'custom';
     cc.textContent = '+';
     cc.addEventListener('click', () => selectCard('custom', dom.cardColor.value));
@@ -713,7 +920,7 @@
       return null;
     }
     if (typeof html2canvas !== 'function') {
-      toast('Renderer failed to load.', 'error');
+      toast(t('toastRenderLoad'), 'error');
       return null;
     }
 
@@ -737,7 +944,7 @@
       });
     } catch (err) {
       console.error(err);
-      toast('Render failed — ' + err.message, 'error');
+      toast(t('toastRenderFail') + (err.message || err), 'error');
       return null;
     } finally {
       dom.capture.classList.remove('is-capturing');
@@ -750,18 +957,31 @@
   function downloadName() {
     const a = state.root && state.root.author ? state.root.author.screen_name : 'post';
     const id = state.root ? state.root.id : Date.now();
-    return `XSnap-${a}-${id}.png`;
+    return `XSnap-${a}-${id}.${state.format === 'jpg' ? 'jpg' : 'png'}`;
   }
 
   const canvasToBlob = (c) => new Promise((r) => c.toBlob(r, 'image/png'));
+
+  /* JPEG has no alpha: flatten onto the ground colour first, or edges go black. */
+  function canvasToJpeg(c) {
+    const flat = document.createElement('canvas');
+    flat.width = c.width;
+    flat.height = c.height;
+    const ctx = flat.getContext('2d');
+    const p = BG_PRESETS[state.bg.preset];
+    ctx.fillStyle = p ? p.bg : state.bg.colors[0];
+    ctx.fillRect(0, 0, flat.width, flat.height);
+    ctx.drawImage(c, 0, 0);
+    return new Promise((r) => flat.toBlob(r, 'image/jpeg', 0.92));
+  }
 
   async function download() {
     dom.downloadBtn.disabled = true;
     try {
       const canvas = await renderCanvas();
       if (!canvas) return;
-      const blob = await canvasToBlob(canvas);
-      if (!blob) { toast('Could not encode image.', 'error'); return; }
+      const blob = state.format === 'jpg' ? await canvasToJpeg(canvas) : await canvasToBlob(canvas);
+      if (!blob) { toast(t('toastEncodeFail'), 'error'); return; }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -867,16 +1087,127 @@
 
   /* ── wiring ───────────────────────────────────────────────────────────── */
 
+  /* ── prefs ────────────────────────────────────────────────────────────── */
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({
+        bgPreset: state.bg.preset,
+        bgColors: state.bg.colors,
+        cardMode: state.card.mode,
+        cardColor: state.card.color,
+        layout: state.layout,
+        quality: state.quality,
+        stats: state.stats,
+        watermark: state.watermark,
+        translate: state.translate,
+        format: state.format
+      }));
+    } catch (e) { /* private mode or storage full — not worth bothering anyone */ }
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      return raw ? JSON.parse(raw) || {} : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  const isHex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  const hasOption = (seg, v) => v != null && !!seg.querySelector('[data-value="' + v + '"]');
+
+  function applyPrefs(p) {
+    if (Number.isInteger(p.bgPreset) && BG_PRESETS[p.bgPreset]) {
+      selectBg(p.bgPreset);
+    } else if (p.bgPreset === -1 && Array.isArray(p.bgColors) && p.bgColors.every(isHex)) {
+      state.bg.preset = -1;
+      state.bg.colors = p.bgColors.slice(0, 2);
+      dom.bgColor1.value = state.bg.colors[0];
+      dom.bgColor2.value = state.bg.colors[1];
+      dom.customBg.hidden = false;
+      markSwatch(dom.bgSwatches, (s) => s.dataset.index === 'custom');
+      applyBackground();
+    }
+
+    if (p.cardMode === 'custom' && isHex(p.cardColor)) selectCard('custom', p.cardColor);
+    else if (CARD_PRESETS.some((c) => c.mode === p.cardMode)) {
+      selectCard(p.cardMode, CARD_PRESETS.find((c) => c.mode === p.cardMode).preview);
+    }
+
+    if (hasOption(dom.layoutSeg, p.layout)) { state.layout = p.layout; dom.layoutSync(p.layout); }
+    if (hasOption(dom.qualitySeg, p.quality)) { state.quality = Number(p.quality); dom.qualitySync(p.quality); }
+    if (hasOption(dom.translateSeg, p.translate)) { state.translate = p.translate; dom.translateSync(p.translate); }
+    if (hasOption(dom.formatSeg, p.format)) { state.format = p.format; dom.formatSync(p.format); }
+
+    if (typeof p.stats === 'boolean') { state.stats = p.stats; dom.optStats.checked = p.stats; }
+    if (typeof p.watermark === 'boolean') { state.watermark = p.watermark; dom.optWatermark.checked = p.watermark; }
+    updateDownloadLabel();
+  }
+
+  function updateDownloadLabel() {
+    dom.downloadBtn.textContent = t('downloadAs').replace('{fmt}', state.format === 'jpg' ? 'JPG' : 'PNG');
+  }
+
+  /* ── paste ────────────────────────────────────────────────────────────── */
+
+  async function pasteFromClipboard() {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      toast(t('toastPasteDenied'), 'error');
+      dom.urlInput.focus();
+      return;
+    }
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (e) {
+      toast(t('toastPasteDenied'), 'error');
+      dom.urlInput.focus();
+      return;
+    }
+    const found = (text.match(/\S+/g) || []).find((w) => parseTweetUrl(w));
+    if (!found) {
+      toast(t('toastPasteEmpty'), 'info');
+      return;
+    }
+    dom.urlInput.value = found;
+    generate(found);
+  }
+
+  /* Pasting a post link into the empty field goes straight to the image. */
+  function onInputPaste(e) {
+    const text = (e.clipboardData && e.clipboardData.getData('text')) || '';
+    if (dom.urlInput.value.trim() || !parseTweetUrl(text.trim())) return;
+    e.preventDefault();
+    dom.urlInput.value = text.trim();
+    generate(text.trim());
+  }
+
   function bind() {
+    dom.urlInput.addEventListener('paste', onInputPaste);
+
     dom.composer.addEventListener('submit', (e) => {
       e.preventDefault();
       generate(dom.urlInput.value);
     });
 
+    let exampleIdx = 0;
     dom.exampleBtn.addEventListener('click', () => {
-      dom.urlInput.value = EXAMPLE;
-      generate(EXAMPLE);
+      const ex = EXAMPLES[exampleIdx % EXAMPLES.length];
+      exampleIdx++;
+      // The translation example only makes sense with translation on.
+      if (ex.translate && state.translate === 'off') {
+        const lang = state.lang === 'zh' ? 'zh' : 'en';
+        state.translate = lang;
+        dom.translateSync(lang);
+        savePrefs();
+      }
+      dom.urlInput.value = ex.url;
+      generate(ex.url);
     });
+
+    dom.pasteBtn.addEventListener('click', pasteFromClipboard);
 
     dom.shuffleBg.addEventListener('click', () => {
       let i = Math.floor(Math.random() * BG_PRESETS.length);
@@ -918,8 +1249,16 @@
       state.translate = v;
       translateAll(false);
     });
+    dom.formatSync = initSpec(dom.formatSeg, (v) => {
+      state.format = v;
+      updateDownloadLabel();
+    });
     dom.layoutSync(state.layout);
     dom.qualitySync(state.quality);
+
+    // Every control lives in the rail; save after whatever it changed.
+    ['click', 'input', 'change'].forEach((ev) =>
+      dom.rail.addEventListener(ev, () => setTimeout(savePrefs, 0)));
 
     dom.optStats.addEventListener('change', () => {
       state.stats = dom.optStats.checked;
@@ -958,6 +1297,9 @@
     dom.urlInput = $('#tweet-url');
     dom.fetchBtn = $('#fetch-btn');
     dom.exampleBtn = $('#example-btn');
+    dom.pasteBtn = $('#paste-btn');
+    dom.rail = $('#rail');
+    dom.formatSeg = $('#format-seg');
     dom.empty = $('#empty');
     dom.plate = $('#plate');
     dom.caption = $('#caption');
@@ -991,6 +1333,7 @@
     selectCard('light', '#ffffff');
 
     bind();
+    applyPrefs(loadPrefs());
     ensureWatermark();
 
     window.XSnap = {
@@ -1005,7 +1348,7 @@
     const params = new URLSearchParams(location.search);
     const tr = params.get('tr');
     if (tr && dom.translateSeg.querySelector('[data-value="' + tr + '"]')) {
-      state.translate = tr;
+      state.translate = tr; // a link's choice wins over the saved one
       dom.translateSync(tr);
     }
 

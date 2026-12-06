@@ -1,6 +1,6 @@
 /* ==========================================================================
    XSnap
-   Language: printed matter. Crimson rule round the page, dotted hairlines as
+   Language: printed matter. Cobalt rule round the page, dotted hairlines as
    structure, square corners, no shadow, no gradient — hierarchy comes from
    weight and rules, not from decoration.
 
@@ -211,6 +211,7 @@ ul { list-style: none; margin: 0; padding: 0; }
   transition: opacity 0.18s;
 }
 .link-underline:hover { opacity: 0.65; }
+.composer__hint .link-underline + .link-underline { margin-left: 12px; }
 
 /* ── stage ──────────────────────────────────────────────────────────────── */
 .stage {
@@ -362,6 +363,8 @@ ul { list-style: none; margin: 0; padding: 0; }
   --c-bg: #131313; --c-fg: #f2efe9; --c-muted: #8d8880;
   --c-line: #2c2a27; --c-edge: rgba(255, 255, 255, 0.22); --c-quote: #1c1b19;
   --c-tr: #8a9bff;
+  --c-link: #8a9bff;
+  --c-poll: rgba(138, 155, 255, 0.26);
 }
 
 .card__context {
@@ -457,6 +460,94 @@ ul { list-style: none; margin: 0; padding: 0; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
+}
+
+/* rich text — mentions, hashtags, links */
+.rt-link { color: var(--c-link, var(--accent)); }
+.rt-bold { font-weight: 700; }
+.rt-italic { font-style: italic; }
+
+.card__reply {
+  font-size: 13.5px;
+  color: var(--c-muted);
+  line-height: 1.4;
+  margin: -4px 0 8px;
+}
+
+/* poll — bars are absolutely placed blocks, which html2canvas paints reliably */
+.card__poll { margin: -2px 0 16px; }
+.poll__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 12px;
+  margin-bottom: 6px;
+  border: 1px solid var(--c-line);
+  overflow: hidden;
+}
+.poll__bar {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  background: var(--c-line);
+}
+.poll__row.is-top .poll__bar { background: var(--c-poll, rgba(29, 59, 255, 0.16)); }
+.poll__label, .poll__pct {
+  position: relative;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--c-fg);
+  padding: 7px 0;
+}
+.poll__label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; margin-right: 12px; }
+.poll__pct { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.poll__row.is-top .poll__label, .poll__row.is-top .poll__pct { font-weight: 700; }
+.poll__foot { font-size: 13px; color: var(--c-muted); margin-top: 8px; }
+
+/* community note — boxed like a marginal note, below the media */
+.card__note {
+  margin-top: 14px;
+  padding: 11px 14px 12px;
+  border: 1px solid var(--c-edge);
+}
+.card__media:empty + .card__note { margin-top: 0; }
+.card__note-head {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--c-fg);
+  margin-bottom: 5px;
+}
+.card__note-text {
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--c-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+/* video / gif markers over a thumbnail */
+.media-play {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(15, 20, 25, 0.62);
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.media-play svg { display: block; margin-left: 8%; }
+.media-gif {
+  position: absolute;
+  left: 8px; bottom: 8px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  color: #fff;
+  background: rgba(15, 20, 25, 0.72);
 }
 
 /* translation — set under the original, ruled off, never replacing it */
