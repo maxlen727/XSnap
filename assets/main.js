@@ -215,12 +215,12 @@
    * html2canvas has no object-fit, so "cover" is expressed as an absolutely
    * positioned image with a hand-computed size and offset.
    */
-  function coverCell(src, cw, ch, mr, mb, intrinsic) {
+  function coverCell(src, cw, ch, x, y, intrinsic) {
     const cell = document.createElement('div');
+    cell.className = 'media-cell';
     cell.style.cssText =
-      'position:relative;flex:0 0 auto;overflow:hidden;' +
-      `width:${cw}px;height:${ch}px;` +
-      `margin-right:${mr}px;margin-bottom:${mb}px;background:rgba(128,128,128,0.12)`;
+      'position:absolute;overflow:hidden;' +
+      `left:${x}px;top:${y}px;width:${cw}px;height:${ch}px;background:rgba(128,128,128,0.12)`;
 
     const img = document.createElement('img');
     img.alt = '';
@@ -294,13 +294,103 @@
     return list.map(toItem).filter(Boolean);
   }
 
+  /*
+   * Layout = a list of absolutely placed rectangles inside a box of known
+   * height. Absolute placement is exact to the pixel and html2canvas paints it
+   * faithfully, unlike flex-wrap, which can't express "one big + two stacked".
+   *
+   * Shapes adapt to the pictures (r = height / width):
+   *   1  natural shape, clamped so panoramas and long screenshots stay sane
+   *   2  two landscapes → stacked rows; otherwise side by side
+   *   3  landscape lead → wide on top, two below; otherwise tall left, two right
+   *   4  2 × 2
+   * Stack mode lays every picture out full-width at (nearly) its own shape.
+   */
+  const G = 3;
+  const ratioOf = (it) => (it.width && it.height ? it.height / it.width : 0.5625);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const split = (total) => { const a = Math.floor((total - G) / 2); return [a, total - G - a]; };
+  const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+  function gridRects(items, W) {
+    const n = Math.min(items.length, 4);
+    const r = items.slice(0, n).map(ratioOf);
+
+    if (n === 1) {
+      return [{ x: 0, y: 0, w: W, h: Math.round(W * clamp(r[0], 0.4, 1.25)) }];
+    }
+
+    if (n === 2) {
+      if (r[0] < 0.8 && r[1] < 0.8) {
+        // Two landscapes side by side would be cropped to slivers — stack them.
+        const h0 = Math.round(W * clamp(r[0], 0.42, 0.62));
+        const h1 = Math.round(W * clamp(r[1], 0.42, 0.62));
+        return [{ x: 0, y: 0, w: W, h: h0 }, { x: 0, y: h0 + G, w: W, h: h1 }];
+      }
+      const [a, b] = split(W);
+      const h = Math.round(a * clamp(median(r), 0.85, 1.3));
+      return [{ x: 0, y: 0, w: a, h }, { x: a + G, y: 0, w: b, h }];
+    }
+
+    if (n === 3) {
+      if (r[0] < 0.8) {
+        const top = Math.round(W * clamp(r[0], 0.42, 0.6));
+        const [a, b] = split(W);
+        const h = Math.round(a * clamp((r[1] + r[2]) / 2, 0.7, 1.0));
+        return [
+          { x: 0, y: 0, w: W, h: top },
+          { x: 0, y: top + G, w: a, h },
+          { x: a + G, y: top + G, w: b, h }
+        ];
+      }
+      const lw = Math.round((W - G) * 0.6);
+      const rw = W - G - lw;
+      const total = Math.round(lw * clamp(r[0], 1.0, 1.3));
+      const [h1, h2] = split(total);
+      return [
+        { x: 0, y: 0, w: lw, h: total },
+        { x: lw + G, y: 0, w: rw, h: h1 },
+        { x: lw + G, y: h1 + G, w: rw, h: h2 }
+      ];
+    }
+
+    const [a, b] = split(W);
+    const h = Math.round(a * clamp(median(r), 0.62, 1.0));
+    return [
+      { x: 0, y: 0, w: a, h }, { x: a + G, y: 0, w: b, h },
+      { x: 0, y: h + G, w: a, h }, { x: a + G, y: h + G, w: b, h }
+    ];
+  }
+
+  function stackRects(items, W) {
+    let y = 0;
+    return items.map((it) => {
+      const h = Math.round(W * clamp(ratioOf(it), 0.3, 2.0));
+      const rect = { x: 0, y, w: W, h };
+      y += h + 7;
+      return rect;
+    });
+  }
+
+  /* Quoted media is a smaller echo: same shapes, total height capped. */
+  function fitHeight(rects, maxH) {
+    const H = Math.max.apply(null, rects.map((q) => q.y + q.h));
+    if (H <= maxH) return rects;
+    const k = maxH / H;
+    return rects.map((q) => {
+      const y = Math.round(q.y * k);
+      const bottom = Math.round((q.y + q.h) * k);
+      return { x: q.x, y, w: q.w, h: bottom - y };
+    });
+  }
+
   function renderMedia(media, wrap, opts) {
     wrap.innerHTML = '';
+    wrap.style.height = '';
     const items = mediaItems(media);
     if (!items.length) return;
 
     const options = opts || {};
-    const G = 3;
 
     // A hidden or not-yet-laid-out card measures 0 — retry instead of guessing.
     const W = Math.round(wrap.clientWidth);
@@ -312,50 +402,20 @@
     }
     wrap.__measureTries = 0;
 
+    let rects;
+    let list = items;
     if (options.quote) {
-      const it = items[0];
-      const ratio = it.width && it.height ? it.height / it.width : 0.56;
-      const h = Math.max(60, Math.min(Math.round(W * ratio), 280));
-      wrap.appendChild(coverCell(it.src, W, h, 0, 0, it));
-      return;
-    }
-
-    if (state.layout === 'waterfall' || items.length === 1) {
-      const list = state.layout === 'waterfall' ? items : items.slice(0, 1);
-      list.forEach((it, i) => {
-        const ratio = it.width && it.height ? it.height / it.width : 0.56;
-        const cap = list.length === 1 ? 420 : 600;
-        const h = Math.max(110, Math.min(Math.round(W * ratio), cap));
-        wrap.appendChild(coverCell(it.src, W, h, 0, i === list.length - 1 ? 0 : 7, it));
-      });
-      return;
-    }
-
-    const n = Math.min(items.length, 4);
-    const cells = [];
-
-    if (n === 2) {
-      const cw = Math.floor((W - G) / 2);
-      const ch = Math.round(cw * 0.94);
-      cells.push(coverCell(items[0].src, cw, ch, G, 0, items[0]));
-      cells.push(coverCell(items[1].src, cw, ch, 0, 0, items[1]));
-    } else if (n === 3) {
-      const lw = Math.round((W - G) * 0.61);
-      const rw = W - G - lw;
-      const total = Math.round((W - G) * 0.56);
-      const rh = Math.floor((total - G) / 2);
-      cells.push(coverCell(items[0].src, lw, rh * 2 + G, G, 0, items[0]));
-      cells.push(coverCell(items[1].src, rw, rh, 0, G, items[1]));
-      cells.push(coverCell(items[2].src, rw, rh, 0, 0, items[2]));
+      list = items.slice(0, 4);
+      rects = fitHeight(gridRects(list, W), 260);
+    } else if (state.layout === 'waterfall') {
+      rects = stackRects(list, W);
     } else {
-      const cw = Math.floor((W - G) / 2);
-      const ch = Math.round(cw * 0.82);
-      for (let i = 0; i < 4; i++) {
-        cells.push(coverCell(items[i].src, cw, ch, i % 2 === 1 ? 0 : G, i < 2 ? G : 0, items[i]));
-      }
+      list = items.slice(0, 4);
+      rects = gridRects(list, W);
     }
 
-    cells.forEach((c) => wrap.appendChild(c));
+    rects.forEach((q, i) => wrap.appendChild(coverCell(list[i].src, q.w, q.h, q.x, q.y, list[i])));
+    wrap.style.height = Math.max.apply(null, rects.map((q) => q.y + q.h)) + 'px';
   }
 
   /* ── rich text ────────────────────────────────────────────────────────── */

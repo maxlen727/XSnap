@@ -578,10 +578,9 @@ ul { list-style: none; margin: 0; padding: 0; }
 .card__tr--quote .card__tr-label { font-size: 10.5px; margin-bottom: 4px; }
 .card__tr--quote .card__tr-text { font-size: 14px; }
 
-.card__media { display: flex; flex-wrap: wrap; align-content: flex-start; }
-.card__media img { display: block; object-fit: cover; }
-.card__quote-media { margin-top: 9px; }
-.card__quote-media img { display: block; object-fit: cover; width: 100%; }
+.card__media, .card__quote-media { position: relative; }
+.card__media img, .card__quote-media img { display: block; }
+.card__quote-media:not(:empty) { margin-top: 9px; }
 
 .card__stats {
   display: flex;
