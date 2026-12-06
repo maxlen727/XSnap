@@ -6,7 +6,8 @@
 
   <title>XSnap — 把一条推文排版成一张图</title>
   <meta name="description" content="贴一个 x.com 或 twitter.com 链接，得到一张干净、高清、可以直接发出去的图。引用、串推、多图都替你处理好。全部在浏览器里完成。">
-  <meta name="theme-color" content="#1d3bff">
+  <meta name="theme-color" content="#1d3bff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="XSnap">
@@ -22,6 +23,16 @@
   <link rel="preconnect" href="https://pbs.twimg.com">
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/style.css">
+  <script>
+    /* Set the theme before first paint, so a dark page never flashes white. */
+    (function () {
+      var pref = 'auto';
+      try { pref = localStorage.getItem('xsnap:theme') || 'auto'; } catch (e) {}
+      var dark = pref === 'dark' ||
+        (pref === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
 </head>
 <body>
 
@@ -37,7 +48,10 @@
     </svg>
     <span class="brand__word">XSnap</span>
   </a>
-  <p class="masthead__meta" data-i18n="masthead">贴链接 · 出图</p>
+  <div class="masthead__side">
+    <p class="masthead__meta" data-i18n="masthead">贴链接 · 出图</p>
+    <button class="theme-btn" id="theme-btn" type="button"></button>
+  </div>
 </header>
 
 <div class="cols">

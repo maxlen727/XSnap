@@ -28,6 +28,36 @@
   --rail-w: 272px;
 
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  --frame-hair: rgba(255, 255, 255, 0.55);
+  --edge: rgba(17, 17, 17, 0.2);
+  --plate-edge: rgba(17, 17, 17, 0.14);
+  --on-accent: #ffffff;
+  color-scheme: light;
+}
+
+/*
+ * Dark: the same printed language on black stock. Only the page changes —
+ * the plate (.capture) pins its own colours below, so an export looks the
+ * same whichever theme it was made in. The cobalt is lifted a step so thin
+ * type and rules still read on the dark ground.
+ */
+:root[data-theme="dark"] {
+  --paper: #111111;
+  --ink: #f0ede7;
+  --ink-70: #c4bfb6;
+  --ink-45: #8f8a82;
+  --ink-30: #5e5a54;
+  --accent: #5b74ff;
+  --accent-deep: #8396ff;
+  --rule: #262421;
+  --rule-2: #3a3733;
+  --wash: #1b1a18;
+
+  --frame-hair: rgba(0, 0, 0, 0.35);
+  --edge: rgba(255, 255, 255, 0.2);
+  --plate-edge: rgba(255, 255, 255, 0.1);
+  color-scheme: dark;
 }
 
 /* ── reset ──────────────────────────────────────────────────────────────── */
@@ -70,7 +100,7 @@ ul { list-style: none; margin: 0; padding: 0; }
   inset: 0;
   border: var(--frame) solid var(--accent);
   /* a hairline inside the band — reads like a printed page edge, not a web border */
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 0 0 1px var(--frame-hair);
   pointer-events: none;
   z-index: 90;
 }
@@ -107,6 +137,31 @@ ul { list-style: none; margin: 0; padding: 0; }
   line-height: 1;
   white-space: nowrap;
 }
+
+.masthead__side {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* theme switch — a small bordered tag, like the rest of the labels */
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ink-45);
+  border: 1px solid var(--rule-2);
+  white-space: nowrap;
+  transition: color 0.18s, border-color 0.18s;
+}
+.theme-btn:hover { color: var(--accent); border-color: var(--accent); }
+.theme-btn svg { width: 11px; height: 11px; display: block; }
 
 .masthead__meta {
   font-size: 12px;
@@ -289,7 +344,8 @@ ul { list-style: none; margin: 0; padding: 0; }
   max-width: 620px;
   padding: 44px;
   background-color: #f4f1ea;
-  box-shadow: 0 0 0 1px rgba(17, 17, 17, 0.14);
+  box-shadow: 0 0 0 1px var(--plate-edge);
+  --accent: #1d3bff; /* the artwork keeps the print cobalt in either theme */
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -652,7 +708,7 @@ ul { list-style: none; margin: 0; padding: 0; }
   position: relative;
   width: 34px;
   height: 34px;
-  border: 1px solid rgba(17, 17, 17, 0.2);
+  border: 1px solid var(--edge);
   background-size: cover;
   background-position: center;
   transition: outline-color 0.15s, transform 0.15s var(--ease);
@@ -694,8 +750,8 @@ ul { list-style: none; margin: 0; padding: 0; }
   background: none; cursor: pointer;
 }
 .color-input input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-.color-input input[type="color"]::-webkit-color-swatch { border: 1px solid rgba(17,17,17,.2); }
-.color-input input[type="color"]::-moz-color-swatch { border: 1px solid rgba(17,17,17,.2); }
+.color-input input[type="color"]::-webkit-color-swatch { border: 1px solid var(--edge); }
+.color-input input[type="color"]::-moz-color-swatch { border: 1px solid var(--edge); }
 
 /* spec rows — the table-of-contents look */
 .spec { margin: 0; }
@@ -859,12 +915,14 @@ ul { list-style: none; margin: 0; padding: 0; }
 
   .masthead {
     background: var(--accent);
-    color: var(--paper);
+    color: var(--on-accent);
     border-bottom: 0;
     padding: 12px 16px 11px;
     align-items: center;
   }
-  .brand__mark { color: var(--paper); width: 26px; height: 26px; }
+  .brand__mark { color: var(--on-accent); width: 26px; height: 26px; }
+  .theme-btn { color: rgba(255,255,255,0.82); border-color: rgba(255,255,255,0.5); }
+  .theme-btn:hover { color: #fff; border-color: #fff; }
   .brand__word { font-size: 21px; }
   .masthead__meta { font-size: 10.5px; letter-spacing: 0.14em; color: rgba(255,255,255,0.82); }
 
