@@ -11,7 +11,13 @@
 (function () {
   const API = 'https://api.fxtwitter.com';
   const PROXY = 'https://api.allorigins.win/raw?url=';
-  const EXAMPLE = 'https://x.com/elonmusk/status/1949938925163962634';
+  const PREFS_KEY = 'xsnap:prefs';
+
+  /* 「试一个」cycles through these; each one shows off something different. */
+  const EXAMPLES = [
+    { url: 'https://x.com/rbcvq91/status/2129143258924417309', translate: true }, // Japanese → translation
+    { url: 'https://x.com/elonmusk/status/1949938925163962634' }                  // photo
+  ];
 
   /*
    * Patterns are SVG data-URI tiles, not CSS gradients. html2canvas never paints
@@ -24,19 +30,19 @@
   }
 
   const BG_PRESETS = [
-    { id: 'paper',  name: '纸',   bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)' },
-    { id: 'white',  name: '白',   bg: '#ffffff', wm: 'rgba(17,17,17,0.34)' },
-    { id: 'ink',    name: '墨',   bg: '#131313', wm: 'rgba(255,255,255,0.46)' },
-    { id: 'indigo', name: '靛',   bg: '#1d3bff', wm: 'rgba(255,255,255,0.7)' },
-    { id: 'blush',  name: '粉',   bg: '#ffd9e0', wm: 'rgba(17,17,17,0.42)' },
-    { id: 'sand',   name: '沙',   bg: '#e6ddca', wm: 'rgba(17,17,17,0.42)' },
-    { id: 'dots',   name: '点阵', bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)',
+    { id: 'paper',  bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)' },
+    { id: 'white',  bg: '#ffffff', wm: 'rgba(17,17,17,0.34)' },
+    { id: 'ink',    bg: '#131313', wm: 'rgba(255,255,255,0.46)' },
+    { id: 'indigo', bg: '#1d3bff', wm: 'rgba(255,255,255,0.7)' },
+    { id: 'blush',  bg: '#ffd9e0', wm: 'rgba(17,17,17,0.42)' },
+    { id: 'sand',   bg: '#e6ddca', wm: 'rgba(17,17,17,0.42)' },
+    { id: 'dots',   bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)',
       tile: { w: 14, h: 14, svg: "<circle cx='7' cy='7' r='1' fill='#1d3bff' fill-opacity='0.34'/>" } },
-    { id: 'grid',   name: '方格', bg: '#ffffff', wm: 'rgba(17,17,17,0.34)',
+    { id: 'grid',   bg: '#ffffff', wm: 'rgba(17,17,17,0.34)',
       tile: { w: 24, h: 24,
         svg: "<rect width='24' height='1' fill='#111111' fill-opacity='0.09'/>" +
              "<rect width='1' height='24' fill='#111111' fill-opacity='0.09'/>" } },
-    { id: 'stripe', name: '斜纹', bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)',
+    { id: 'stripe', bg: '#f4f1ea', wm: 'rgba(17,17,17,0.42)',
       tile: { w: 9, h: 9, svg: "<path d='M0 9 L9 0' stroke='#111111' stroke-opacity='0.10' stroke-width='1'/>" } }
   ];
 
@@ -54,6 +60,8 @@
     quality: 3,
     stats: true,
     watermark: true,
+    translate: 'off',
+    format: 'png',
     root: null
   };
 
@@ -171,11 +179,12 @@
     return { user: m[1] || 'i', id: m[2] };
   }
 
-  async function fetchTweet(user, id) {
+  async function fetchTweet(user, id, lang) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 15000);
+    const suffix = lang ? '/' + lang : '';
     try {
-      const res = await fetch(`${API}/${user}/status/${id}`, { signal: ctrl.signal, cache: 'no-store' });
+      const res = await fetch(`${API}/${user}/status/${id}${suffix}`, { signal: ctrl.signal, cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const json = await res.json();
       if (json.code !== 200 || !json.tweet) throw new Error(json.message || 'No tweet in response');
@@ -206,12 +215,12 @@
    * html2canvas has no object-fit, so "cover" is expressed as an absolutely
    * positioned image with a hand-computed size and offset.
    */
-  function coverCell(src, cw, ch, mr, mb, intrinsic) {
+  function coverCell(src, cw, ch, x, y, intrinsic) {
     const cell = document.createElement('div');
+    cell.className = 'media-cell';
     cell.style.cssText =
-      'position:relative;flex:0 0 auto;overflow:hidden;' +
-      `width:${cw}px;height:${ch}px;` +
-      `margin-right:${mr}px;margin-bottom:${mb}px;background:rgba(128,128,128,0.12)`;
+      'position:absolute;overflow:hidden;' +
+      `left:${x}px;top:${y}px;width:${cw}px;height:${ch}px;background:rgba(128,128,128,0.12)`;
 
     const img = document.createElement('img');
     img.alt = '';
@@ -233,32 +242,155 @@
 
     loadImage(img, src);
     cell.appendChild(img);
+
+    const kind = intrinsic && intrinsic.kind;
+    if (kind === 'video') cell.appendChild(playMark(Math.min(cw, ch)));
+    else if (kind === 'gif') cell.appendChild(gifMark());
     return cell;
+  }
+
+  /* A round play button, sized to the cell, so a video still reads as video. */
+  function playMark(side) {
+    const d = Math.round(Math.max(30, Math.min(64, side * 0.22)));
+    const el = document.createElement('div');
+    el.className = 'media-play';
+    el.style.cssText =
+      `width:${d}px;height:${d}px;left:50%;top:50%;margin-left:${-d / 2}px;margin-top:${-d / 2}px`;
+    el.innerHTML =
+      '<svg viewBox="0 0 24 24" width="' + Math.round(d * 0.42) + '" height="' + Math.round(d * 0.42) + '">' +
+      '<path d="M7 4.5v15l13-7.5z" fill="#ffffff"/></svg>';
+    return el;
+  }
+
+  function gifMark() {
+    const el = document.createElement('div');
+    el.className = 'media-gif';
+    el.textContent = 'GIF';
+    return el;
   }
 
   /* ── media ────────────────────────────────────────────────────────────── */
 
+  /*
+   * Photos, videos and GIFs in posting order. `media.all` keeps that order;
+   * older responses only have the split lists. Videos and GIFs are shown as
+   * their thumbnail plus a marker. Mosaics duplicate the photos — skipped.
+   */
   function mediaItems(media) {
     if (!media) return [];
-    const out = [];
-    (media.photos || []).forEach((p) => {
-      out.push({ src: p.url, width: p.width, height: p.height });
-    });
-    if (!out.length && media.videos && media.videos.length) {
-      media.videos.forEach((v) => {
-        if (v.thumbnail_url) out.push({ src: v.thumbnail_url, width: v.width, height: v.height });
-      });
+    const toItem = (m) => {
+      if (!m || m.type === 'mosaic_photo') return null;
+      const still = (u) => u && !/\.(mp4|m3u8|webm)(\?|$)/i.test(u);
+      if (m.type === 'video' || m.type === 'gif') {
+        const src = m.thumbnail_url || (still(m.url) ? m.url : null);
+        return src ? { src, width: m.width, height: m.height, kind: m.type } : null;
+      }
+      return still(m.url) ? { src: m.url, width: m.width, height: m.height, kind: 'photo' } : null;
+    };
+
+    let list = Array.isArray(media.all) && media.all.length
+      ? media.all
+      : [].concat(media.photos || [], media.videos || []);
+    return list.map(toItem).filter(Boolean);
+  }
+
+  /*
+   * Layout = a list of absolutely placed rectangles inside a box of known
+   * height. Absolute placement is exact to the pixel and html2canvas paints it
+   * faithfully, unlike flex-wrap, which can't express "one big + two stacked".
+   *
+   * Shapes adapt to the pictures (r = height / width):
+   *   1  natural shape, clamped so panoramas and long screenshots stay sane
+   *   2  two landscapes → stacked rows; otherwise side by side
+   *   3  landscape lead → wide on top, two below; otherwise tall left, two right
+   *   4  2 × 2
+   * Stack mode lays every picture out full-width at (nearly) its own shape.
+   */
+  const G = 3;
+  const ratioOf = (it) => (it.width && it.height ? it.height / it.width : 0.5625);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const split = (total) => { const a = Math.floor((total - G) / 2); return [a, total - G - a]; };
+  const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+  function gridRects(items, W) {
+    const n = Math.min(items.length, 4);
+    const r = items.slice(0, n).map(ratioOf);
+
+    if (n === 1) {
+      return [{ x: 0, y: 0, w: W, h: Math.round(W * clamp(r[0], 0.4, 1.25)) }];
     }
-    return out;
+
+    if (n === 2) {
+      if (r[0] < 0.8 && r[1] < 0.8) {
+        // Two landscapes side by side would be cropped to slivers — stack them.
+        const h0 = Math.round(W * clamp(r[0], 0.42, 0.62));
+        const h1 = Math.round(W * clamp(r[1], 0.42, 0.62));
+        return [{ x: 0, y: 0, w: W, h: h0 }, { x: 0, y: h0 + G, w: W, h: h1 }];
+      }
+      const [a, b] = split(W);
+      const h = Math.round(a * clamp(median(r), 0.85, 1.3));
+      return [{ x: 0, y: 0, w: a, h }, { x: a + G, y: 0, w: b, h }];
+    }
+
+    if (n === 3) {
+      if (r[0] < 0.8) {
+        const top = Math.round(W * clamp(r[0], 0.42, 0.6));
+        const [a, b] = split(W);
+        const h = Math.round(a * clamp((r[1] + r[2]) / 2, 0.7, 1.0));
+        return [
+          { x: 0, y: 0, w: W, h: top },
+          { x: 0, y: top + G, w: a, h },
+          { x: a + G, y: top + G, w: b, h }
+        ];
+      }
+      const lw = Math.round((W - G) * 0.6);
+      const rw = W - G - lw;
+      const total = Math.round(lw * clamp(r[0], 1.0, 1.3));
+      const [h1, h2] = split(total);
+      return [
+        { x: 0, y: 0, w: lw, h: total },
+        { x: lw + G, y: 0, w: rw, h: h1 },
+        { x: lw + G, y: h1 + G, w: rw, h: h2 }
+      ];
+    }
+
+    const [a, b] = split(W);
+    const h = Math.round(a * clamp(median(r), 0.62, 1.0));
+    return [
+      { x: 0, y: 0, w: a, h }, { x: a + G, y: 0, w: b, h },
+      { x: 0, y: h + G, w: a, h }, { x: a + G, y: h + G, w: b, h }
+    ];
+  }
+
+  function stackRects(items, W) {
+    let y = 0;
+    return items.map((it) => {
+      const h = Math.round(W * clamp(ratioOf(it), 0.3, 2.0));
+      const rect = { x: 0, y, w: W, h };
+      y += h + 7;
+      return rect;
+    });
+  }
+
+  /* Quoted media is a smaller echo: same shapes, total height capped. */
+  function fitHeight(rects, maxH) {
+    const H = Math.max.apply(null, rects.map((q) => q.y + q.h));
+    if (H <= maxH) return rects;
+    const k = maxH / H;
+    return rects.map((q) => {
+      const y = Math.round(q.y * k);
+      const bottom = Math.round((q.y + q.h) * k);
+      return { x: q.x, y, w: q.w, h: bottom - y };
+    });
   }
 
   function renderMedia(media, wrap, opts) {
     wrap.innerHTML = '';
+    wrap.style.height = '';
     const items = mediaItems(media);
     if (!items.length) return;
 
     const options = opts || {};
-    const G = 3;
 
     // A hidden or not-yet-laid-out card measures 0 — retry instead of guessing.
     const W = Math.round(wrap.clientWidth);
@@ -270,55 +402,273 @@
     }
     wrap.__measureTries = 0;
 
+    let rects;
+    let list = items;
     if (options.quote) {
-      const it = items[0];
-      const ratio = it.width && it.height ? it.height / it.width : 0.56;
-      const h = Math.max(60, Math.min(Math.round(W * ratio), 280));
-      wrap.appendChild(coverCell(it.src, W, h, 0, 0, it));
-      return;
-    }
-
-    if (state.layout === 'waterfall' || items.length === 1) {
-      const list = state.layout === 'waterfall' ? items : items.slice(0, 1);
-      list.forEach((it, i) => {
-        const ratio = it.width && it.height ? it.height / it.width : 0.56;
-        const cap = list.length === 1 ? 420 : 600;
-        const h = Math.max(110, Math.min(Math.round(W * ratio), cap));
-        wrap.appendChild(coverCell(it.src, W, h, 0, i === list.length - 1 ? 0 : 7, it));
-      });
-      return;
-    }
-
-    const n = Math.min(items.length, 4);
-    const cells = [];
-
-    if (n === 2) {
-      const cw = Math.floor((W - G) / 2);
-      const ch = Math.round(cw * 0.94);
-      cells.push(coverCell(items[0].src, cw, ch, G, 0, items[0]));
-      cells.push(coverCell(items[1].src, cw, ch, 0, 0, items[1]));
-    } else if (n === 3) {
-      const lw = Math.round((W - G) * 0.61);
-      const rw = W - G - lw;
-      const total = Math.round((W - G) * 0.56);
-      const rh = Math.floor((total - G) / 2);
-      cells.push(coverCell(items[0].src, lw, rh * 2 + G, G, 0, items[0]));
-      cells.push(coverCell(items[1].src, rw, rh, 0, G, items[1]));
-      cells.push(coverCell(items[2].src, rw, rh, 0, 0, items[2]));
+      list = items.slice(0, 4);
+      rects = fitHeight(gridRects(list, W), 260);
+    } else if (state.layout === 'waterfall') {
+      rects = stackRects(list, W);
     } else {
-      const cw = Math.floor((W - G) / 2);
-      const ch = Math.round(cw * 0.82);
-      for (let i = 0; i < 4; i++) {
-        cells.push(coverCell(items[i].src, cw, ch, i % 2 === 1 ? 0 : G, i < 2 ? G : 0, items[i]));
+      list = items.slice(0, 4);
+      rects = gridRects(list, W);
+    }
+
+    rects.forEach((q, i) => wrap.appendChild(coverCell(list[i].src, q.w, q.h, q.x, q.y, list[i])));
+    wrap.style.height = Math.max.apply(null, rects.map((q) => q.y + q.h)) + 'px';
+  }
+
+  /* ── rich text ────────────────────────────────────────────────────────── */
+
+  function decodeEntities(str) {
+    return str
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
+  }
+
+  /*
+   * Rebuild the text from `raw_text` + facets so mentions, hashtags and links
+   * can be coloured. Indices are UTF-16 offsets, which is what JS strings use.
+   * Media links (pic.x.com) are dropped — the pictures are on the card already.
+   * Anything unexpected falls back to the plain `text` field.
+   */
+  function renderRich(el, raw, plain) {
+    el.textContent = '';
+    if (!raw || typeof raw.text !== 'string' || !Array.isArray(raw.facets)) {
+      el.textContent = plain || '';
+      return;
+    }
+
+    const src = raw.text;
+    const range = Array.isArray(raw.display_text_range) ? raw.display_text_range : [0, src.length];
+    const start = Math.max(0, range[0] || 0);
+    const end = Math.min(src.length, range[1] == null ? src.length : range[1]);
+
+    const facets = raw.facets
+      .filter((f) => f && Array.isArray(f.indices) && f.indices[0] >= start && f.indices[1] <= src.length)
+      .sort((a, b) => a.indices[0] - b.indices[0]);
+
+    const frag = document.createDocumentFragment();
+    const text = (str) => { if (str) frag.appendChild(document.createTextNode(decodeEntities(str))); };
+    const span = (str, cls) => {
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = decodeEntities(str);
+      frag.appendChild(s);
+    };
+
+    let cur = start;
+    for (const f of facets) {
+      const [a, b] = f.indices;
+      if (a < cur) continue; // overlapping facet — skip it
+      if (a >= end) break; // trailing media / quote links sit past the display range
+      text(src.slice(cur, Math.min(a, end)));
+      const orig = src.slice(a, b);
+      switch (f.type) {
+        case 'media':
+          break;
+        case 'url':
+          span(f.display || f.replacement || orig, 'rt-link');
+          break;
+        case 'mention':
+        case 'hashtag':
+        case 'cashtag':
+          span(orig, 'rt-link');
+          break;
+        case 'bold':
+          span(orig, 'rt-bold');
+          break;
+        case 'italic':
+          span(orig, 'rt-italic');
+          break;
+        default:
+          text(orig);
+      }
+      cur = Math.max(cur, b);
+    }
+    if (cur < end) text(src.slice(cur, end));
+
+    // Trim whitespace left behind by a dropped trailing media link.
+    const last = frag.lastChild;
+    if (last && last.nodeType === 3) last.nodeValue = last.nodeValue.replace(/\s+$/, '');
+
+    el.appendChild(frag);
+    if (!el.textContent.trim() && plain) el.textContent = plain;
+  }
+
+  /* ── poll & community note ────────────────────────────────────────────── */
+
+  function pollTimeLeft(poll) {
+    const ends = new Date(poll.ends_at);
+    const ms = ends.getTime() - Date.now();
+    if (isNaN(ms) || ms <= 0) return t('pollFinal');
+    const units = [['day', 864e5], ['hour', 36e5], ['minute', 6e4]];
+    for (const [unit, size] of units) {
+      if (ms >= size || unit === 'minute') {
+        const n = Math.max(1, Math.floor(ms / size));
+        let label;
+        try {
+          label = new Intl.NumberFormat(state.lang === 'zh' ? 'zh-CN' : 'en', {
+            style: 'unit', unit, unitDisplay: 'long'
+          }).format(n);
+        } catch (e) {
+          label = n + ' ' + unit + (n > 1 ? 's' : '');
+        }
+        return t('pollLeft').replace('{t}', label);
       }
     }
+    return '';
+  }
 
-    cells.forEach((c) => wrap.appendChild(c));
+  function renderPoll(box, poll) {
+    box.innerHTML = '';
+    if (!poll || !Array.isArray(poll.choices) || !poll.choices.length) { box.hidden = true; return; }
+
+    const top = Math.max.apply(null, poll.choices.map((c) => c.percentage || 0));
+    poll.choices.forEach((c) => {
+      const pct = Math.max(0, Math.min(100, Number(c.percentage) || 0));
+      const row = document.createElement('div');
+      row.className = 'poll__row' + (pct === top && top > 0 ? ' is-top' : '');
+
+      const bar = document.createElement('div');
+      bar.className = 'poll__bar';
+      bar.style.width = pct + '%';
+
+      const label = document.createElement('span');
+      label.className = 'poll__label';
+      label.textContent = c.label;
+
+      const val = document.createElement('span');
+      val.className = 'poll__pct';
+      val.textContent = (Math.round(pct * 10) / 10) + '%';
+
+      row.appendChild(bar);
+      row.appendChild(label);
+      row.appendChild(val);
+      box.appendChild(row);
+    });
+
+    const foot = document.createElement('div');
+    foot.className = 'poll__foot';
+    const votes = t('pollVotes').replace('{n}', fmtCount(poll.total_votes) || '0');
+    foot.textContent = votes + ' · ' + pollTimeLeft(poll);
+    box.appendChild(foot);
+    box.hidden = false;
+  }
+
+  function renderNote(box, note) {
+    if (!note || !note.text) { box.hidden = true; return; }
+    box.querySelector('.card__note-head').textContent = t('noteTitle');
+    renderRich(box.querySelector('.card__note-text'),
+      Array.isArray(note.facets) ? { text: note.text, facets: note.facets } : null, note.text);
+    box.hidden = false;
+  }
+
+  /* ── translation ──────────────────────────────────────────────────────── */
+
+  /*
+   * FxEmbed translates when the target language is appended to the status
+   * path: /{user}/status/{id}/{lang}. It answers with `tweet.translation`, or
+   * none at all when the post is already in that language. Results are cached
+   * per post and language so flipping the option back and forth is free.
+   */
+  const trCache = new Map();
+
+  function fetchTranslation(user, id, lang) {
+    const key = id + ':' + lang;
+    if (!trCache.has(key)) {
+      const p = fetchTweet(user || 'i', id, lang)
+        .then((tw) => (tw.translation && tw.translation.text ? tw.translation : null))
+        .catch((err) => { trCache.delete(key); throw err; });
+      trCache.set(key, p);
+    }
+    return trCache.get(key);
+  }
+
+  function langName(code, fallback) {
+    if (!code) return fallback || '';
+    try {
+      const dn = new Intl.DisplayNames([state.lang === 'zh' ? 'zh-CN' : 'en'], { type: 'language' });
+      return dn.of(code) || fallback || code;
+    } catch (e) {
+      return fallback || code;
+    }
+  }
+
+  function fillTranslation(box, tr) {
+    if (!tr) { box.hidden = true; return; }
+    const from = langName(tr.source_lang, tr.source_lang_en);
+    box.querySelector('.card__tr-label').textContent = t('trFrom').replace('{lang}', from);
+    box.querySelector('.card__tr-text').textContent = tr.text;
+    box.hidden = false;
+  }
+
+  /* Export waits on these, so a plate is never captured mid-translation. */
+  const trPending = new Set();
+
+  function translateCard(card) {
+    const p = translateCardNow(card);
+    trPending.add(p);
+    p.finally(() => trPending.delete(p));
+    return p;
+  }
+
+  /* Returns 'ok' | 'same' | 'fail' | 'off' for the toast summary. */
+  async function translateCardNow(card) {
+    const lang = state.translate;
+    const main = card.querySelector('.card__tr:not(.card__tr--quote)');
+    const quote = card.querySelector('.card__tr--quote');
+    const core = card.__core;
+
+    if (lang === 'off' || !core) {
+      main.hidden = true;
+      quote.hidden = true;
+      return 'off';
+    }
+
+    const jobs = [];
+    const author = core.author || {};
+    jobs.push(core.text
+      ? fetchTranslation(author.screen_name, core.id, lang).then((tr) => ({ box: main, tr }))
+      : Promise.resolve({ box: main, tr: null }));
+
+    if (core.quote && core.quote.id && core.quote.text) {
+      const qa = core.quote.author || {};
+      jobs.push(fetchTranslation(qa.screen_name, core.quote.id, lang).then((tr) => ({ box: quote, tr })));
+    } else {
+      quote.hidden = true;
+    }
+
+    const results = await Promise.allSettled(jobs);
+    if (state.translate !== lang) return 'off'; // the option moved on while we waited
+
+    let failed = false;
+    let any = false;
+    results.forEach((r) => {
+      if (r.status === 'fulfilled') {
+        fillTranslation(r.value.box, r.value.tr);
+        if (r.value.tr) any = true;
+      } else {
+        failed = true;
+      }
+    });
+    if (failed) return 'fail';
+    return any ? 'ok' : 'same';
+  }
+
+  async function translateAll(quiet) {
+    const cards = Array.from(dom.capture.querySelectorAll('.card'));
+    if (!cards.length) return;
+    const outcomes = await Promise.all(cards.map(translateCard));
+    if (quiet) return;
+    if (outcomes.indexOf('fail') !== -1) toast(t('trFail'), 'error');
+    else if (outcomes.every((o) => o === 'same')) toast(t('trSame'), 'info');
   }
 
   /* ── card ─────────────────────────────────────────────────────────────── */
 
-  const CARD_VARS = ['--c-bg', '--c-fg', '--c-muted', '--c-line', '--c-edge', '--c-quote'];
+  const CARD_VARS = ['--c-bg', '--c-fg', '--c-muted', '--c-line', '--c-edge', '--c-quote', '--c-tr', '--c-link', '--c-poll'];
 
   function applyCardStyle(cardEl) {
     cardEl.className = 'card';
@@ -333,6 +683,12 @@
       cardEl.style.setProperty('--c-line', pal.line);
       cardEl.style.setProperty('--c-edge', pal.edge);
       cardEl.style.setProperty('--c-quote', pal.quote);
+      if (luma(state.card.color) <= 0.42) {
+        // The cobalt accent disappears on dark cards — lean on the light ink instead.
+        cardEl.style.setProperty('--c-tr', pal.muted);
+        cardEl.style.setProperty('--c-link', pal.fg);
+        cardEl.style.setProperty('--c-poll', 'rgba(255,255,255,0.16)');
+      }
     } else if (mode === 'cream' || mode === 'ink') {
       cardEl.classList.add('card--' + mode);
     }
@@ -373,7 +729,22 @@
 
     if (author.avatar_url) loadImage(card.querySelector('.card__avatar'), author.avatar_url);
 
-    card.querySelector('.card__text').textContent = core.text || '';
+    const textEl = card.querySelector('.card__text');
+    renderRich(textEl, core.raw_text, core.text);
+    textEl.hidden = !textEl.textContent;
+
+    if (core.replying_to) {
+      const reply = card.querySelector('.card__reply');
+      reply.textContent = t('replyingTo') + ' ';
+      const who = document.createElement('span');
+      who.className = 'rt-link';
+      who.textContent = '@' + core.replying_to;
+      reply.appendChild(who);
+      reply.hidden = false;
+    }
+
+    renderPoll(card.querySelector('.card__poll'), core.poll);
+    renderNote(card.querySelector('.card__note'), core.community_note);
 
     if (core.quote) {
       const q = core.quote;
@@ -381,7 +752,7 @@
       card.querySelector('.card__quote').hidden = false;
       card.querySelector('.card__quote-name').textContent = qa.name || '—';
       card.querySelector('.card__quote-handle').textContent = '@' + (qa.screen_name || '');
-      card.querySelector('.card__quote-text').textContent = q.text || '';
+      renderRich(card.querySelector('.card__quote-text'), q.raw_text, q.text);
       if (qa.avatar_url) loadImage(card.querySelector('.card__quote-avatar'), qa.avatar_url);
     }
 
@@ -437,9 +808,16 @@
 
     nodes.forEach((n) => dom.capture.insertBefore(n, before || null));
 
+    card.__core = core;
     card.__media = core.media;
     card.__quoteMedia = core.quote ? core.quote.media : null;
     renderCardMedia(card);
+
+    if (state.translate !== 'off') {
+      translateCard(card).then((o) => {
+        if (o === 'fail') toast(t('trFail'), 'error');
+      });
+    }
 
     return { card, core };
   }
@@ -477,7 +855,7 @@
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'swatch';
-    b.title = preset.name;
+    b.title = t('bg_' + preset.id);
     b.dataset.index = i;
 
     if (preset.tile) {
@@ -514,7 +892,7 @@
     const custom = document.createElement('button');
     custom.type = 'button';
     custom.className = 'swatch swatch--custom';
-    custom.title = '自定义';
+    custom.title = t('custom');
     custom.dataset.index = 'custom';
     custom.textContent = '+';
     custom.addEventListener('click', () => {
@@ -530,7 +908,7 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'swatch';
-      b.title = p.id;
+      b.title = t('card_' + p.id);
       b.dataset.mode = p.mode;
       b.style.background = p.preview;
       b.addEventListener('click', () => selectCard(p.mode, p.preview));
@@ -540,7 +918,7 @@
     const cc = document.createElement('button');
     cc.type = 'button';
     cc.className = 'swatch swatch--custom';
-    cc.title = '自定义';
+    cc.title = t('custom');
     cc.dataset.mode = 'custom';
     cc.textContent = '+';
     cc.addEventListener('click', () => selectCard('custom', dom.cardColor.value));
@@ -602,7 +980,7 @@
       return null;
     }
     if (typeof html2canvas !== 'function') {
-      toast('Renderer failed to load.', 'error');
+      toast(t('toastRenderLoad'), 'error');
       return null;
     }
 
@@ -611,6 +989,7 @@
     dom.capture.classList.toggle('is-hide-stats', !state.stats);
 
     try {
+      if (trPending.size) await Promise.allSettled(Array.from(trPending));
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
       await nextFrame();
       await nextFrame();
@@ -625,7 +1004,7 @@
       });
     } catch (err) {
       console.error(err);
-      toast('Render failed — ' + err.message, 'error');
+      toast(t('toastRenderFail') + (err.message || err), 'error');
       return null;
     } finally {
       dom.capture.classList.remove('is-capturing');
@@ -638,18 +1017,31 @@
   function downloadName() {
     const a = state.root && state.root.author ? state.root.author.screen_name : 'post';
     const id = state.root ? state.root.id : Date.now();
-    return `XSnap-${a}-${id}.png`;
+    return `XSnap-${a}-${id}.${state.format === 'jpg' ? 'jpg' : 'png'}`;
   }
 
   const canvasToBlob = (c) => new Promise((r) => c.toBlob(r, 'image/png'));
+
+  /* JPEG has no alpha: flatten onto the ground colour first, or edges go black. */
+  function canvasToJpeg(c) {
+    const flat = document.createElement('canvas');
+    flat.width = c.width;
+    flat.height = c.height;
+    const ctx = flat.getContext('2d');
+    const p = BG_PRESETS[state.bg.preset];
+    ctx.fillStyle = p ? p.bg : state.bg.colors[0];
+    ctx.fillRect(0, 0, flat.width, flat.height);
+    ctx.drawImage(c, 0, 0);
+    return new Promise((r) => flat.toBlob(r, 'image/jpeg', 0.92));
+  }
 
   async function download() {
     dom.downloadBtn.disabled = true;
     try {
       const canvas = await renderCanvas();
       if (!canvas) return;
-      const blob = await canvasToBlob(canvas);
-      if (!blob) { toast('Could not encode image.', 'error'); return; }
+      const blob = state.format === 'jpg' ? await canvasToJpeg(canvas) : await canvasToBlob(canvas);
+      if (!blob) { toast(t('toastEncodeFail'), 'error'); return; }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -755,16 +1147,127 @@
 
   /* ── wiring ───────────────────────────────────────────────────────────── */
 
+  /* ── prefs ────────────────────────────────────────────────────────────── */
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({
+        bgPreset: state.bg.preset,
+        bgColors: state.bg.colors,
+        cardMode: state.card.mode,
+        cardColor: state.card.color,
+        layout: state.layout,
+        quality: state.quality,
+        stats: state.stats,
+        watermark: state.watermark,
+        translate: state.translate,
+        format: state.format
+      }));
+    } catch (e) { /* private mode or storage full — not worth bothering anyone */ }
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      return raw ? JSON.parse(raw) || {} : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  const isHex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  const hasOption = (seg, v) => v != null && !!seg.querySelector('[data-value="' + v + '"]');
+
+  function applyPrefs(p) {
+    if (Number.isInteger(p.bgPreset) && BG_PRESETS[p.bgPreset]) {
+      selectBg(p.bgPreset);
+    } else if (p.bgPreset === -1 && Array.isArray(p.bgColors) && p.bgColors.every(isHex)) {
+      state.bg.preset = -1;
+      state.bg.colors = p.bgColors.slice(0, 2);
+      dom.bgColor1.value = state.bg.colors[0];
+      dom.bgColor2.value = state.bg.colors[1];
+      dom.customBg.hidden = false;
+      markSwatch(dom.bgSwatches, (s) => s.dataset.index === 'custom');
+      applyBackground();
+    }
+
+    if (p.cardMode === 'custom' && isHex(p.cardColor)) selectCard('custom', p.cardColor);
+    else if (CARD_PRESETS.some((c) => c.mode === p.cardMode)) {
+      selectCard(p.cardMode, CARD_PRESETS.find((c) => c.mode === p.cardMode).preview);
+    }
+
+    if (hasOption(dom.layoutSeg, p.layout)) { state.layout = p.layout; dom.layoutSync(p.layout); }
+    if (hasOption(dom.qualitySeg, p.quality)) { state.quality = Number(p.quality); dom.qualitySync(p.quality); }
+    if (hasOption(dom.translateSeg, p.translate)) { state.translate = p.translate; dom.translateSync(p.translate); }
+    if (hasOption(dom.formatSeg, p.format)) { state.format = p.format; dom.formatSync(p.format); }
+
+    if (typeof p.stats === 'boolean') { state.stats = p.stats; dom.optStats.checked = p.stats; }
+    if (typeof p.watermark === 'boolean') { state.watermark = p.watermark; dom.optWatermark.checked = p.watermark; }
+    updateDownloadLabel();
+  }
+
+  function updateDownloadLabel() {
+    dom.downloadBtn.textContent = t('downloadAs').replace('{fmt}', state.format === 'jpg' ? 'JPG' : 'PNG');
+  }
+
+  /* ── paste ────────────────────────────────────────────────────────────── */
+
+  async function pasteFromClipboard() {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      toast(t('toastPasteDenied'), 'error');
+      dom.urlInput.focus();
+      return;
+    }
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (e) {
+      toast(t('toastPasteDenied'), 'error');
+      dom.urlInput.focus();
+      return;
+    }
+    const found = (text.match(/\S+/g) || []).find((w) => parseTweetUrl(w));
+    if (!found) {
+      toast(t('toastPasteEmpty'), 'info');
+      return;
+    }
+    dom.urlInput.value = found;
+    generate(found);
+  }
+
+  /* Pasting a post link into the empty field goes straight to the image. */
+  function onInputPaste(e) {
+    const text = (e.clipboardData && e.clipboardData.getData('text')) || '';
+    if (dom.urlInput.value.trim() || !parseTweetUrl(text.trim())) return;
+    e.preventDefault();
+    dom.urlInput.value = text.trim();
+    generate(text.trim());
+  }
+
   function bind() {
+    dom.urlInput.addEventListener('paste', onInputPaste);
+
     dom.composer.addEventListener('submit', (e) => {
       e.preventDefault();
       generate(dom.urlInput.value);
     });
 
+    let exampleIdx = 0;
     dom.exampleBtn.addEventListener('click', () => {
-      dom.urlInput.value = EXAMPLE;
-      generate(EXAMPLE);
+      const ex = EXAMPLES[exampleIdx % EXAMPLES.length];
+      exampleIdx++;
+      // The translation example only makes sense with translation on.
+      if (ex.translate && state.translate === 'off') {
+        const lang = state.lang === 'zh' ? 'zh' : 'en';
+        state.translate = lang;
+        dom.translateSync(lang);
+        savePrefs();
+      }
+      dom.urlInput.value = ex.url;
+      generate(ex.url);
     });
+
+    dom.pasteBtn.addEventListener('click', pasteFromClipboard);
 
     dom.shuffleBg.addEventListener('click', () => {
       let i = Math.floor(Math.random() * BG_PRESETS.length);
@@ -802,8 +1305,20 @@
     dom.qualitySync = initSpec(dom.qualitySeg, (v) => {
       state.quality = Number(v);
     });
+    dom.translateSync = initSpec(dom.translateSeg, (v) => {
+      state.translate = v;
+      translateAll(false);
+    });
+    dom.formatSync = initSpec(dom.formatSeg, (v) => {
+      state.format = v;
+      updateDownloadLabel();
+    });
     dom.layoutSync(state.layout);
     dom.qualitySync(state.quality);
+
+    // Every control lives in the rail; save after whatever it changed.
+    ['click', 'input', 'change'].forEach((ev) =>
+      dom.rail.addEventListener(ev, () => setTimeout(savePrefs, 0)));
 
     dom.optStats.addEventListener('change', () => {
       state.stats = dom.optStats.checked;
@@ -842,6 +1357,9 @@
     dom.urlInput = $('#tweet-url');
     dom.fetchBtn = $('#fetch-btn');
     dom.exampleBtn = $('#example-btn');
+    dom.pasteBtn = $('#paste-btn');
+    dom.rail = $('#rail');
+    dom.formatSeg = $('#format-seg');
     dom.empty = $('#empty');
     dom.plate = $('#plate');
     dom.caption = $('#caption');
@@ -859,6 +1377,7 @@
 
     dom.layoutSeg = $('#layout-seg');
     dom.qualitySeg = $('#quality-seg');
+    dom.translateSeg = $('#translate-seg');
 
     dom.optStats = $('#opt-stats');
     dom.optWatermark = $('#opt-watermark');
@@ -874,6 +1393,7 @@
     selectCard('light', '#ffffff');
 
     bind();
+    applyPrefs(loadPrefs());
     ensureWatermark();
 
     window.XSnap = {
@@ -885,7 +1405,14 @@
       state
     };
 
-    const deep = new URLSearchParams(location.search).get('url');
+    const params = new URLSearchParams(location.search);
+    const tr = params.get('tr');
+    if (tr && dom.translateSeg.querySelector('[data-value="' + tr + '"]')) {
+      state.translate = tr; // a link's choice wins over the saved one
+      dom.translateSync(tr);
+    }
+
+    const deep = params.get('url');
     if (deep) {
       dom.urlInput.value = deep;
       generate(deep);
