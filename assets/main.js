@@ -1210,6 +1210,49 @@
     dom.downloadBtn.textContent = t('downloadAs').replace('{fmt}', state.format === 'jpg' ? 'JPG' : 'PNG');
   }
 
+  /* ── theme ────────────────────────────────────────────────────────────── */
+
+  /*
+   * auto follows the system and keeps following it; light / dark are pinned.
+   * The <head> script already applied the saved choice before first paint.
+   */
+  const THEME_KEY = 'xsnap:theme';
+  const THEMES = ['auto', 'light', 'dark'];
+  const THEME_ICONS = {
+    auto: '<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1a5 5 0 0 1 0 10z" fill="currentColor"/></svg>',
+    light: '<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
+    dark: '<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.7" fill="currentColor"/></svg>'
+  };
+  const darkQuery = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  let themePref = 'auto';
+
+  function applyTheme() {
+    const dark = themePref === 'dark' || (themePref === 'auto' && !!(darkQuery && darkQuery.matches));
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const key = 'theme' + themePref[0].toUpperCase() + themePref.slice(1);
+    dom.themeBtn.innerHTML = THEME_ICONS[themePref];
+    dom.themeBtn.appendChild(document.createTextNode(t(key)));
+    dom.themeBtn.title = t('themeTitle');
+    dom.themeBtn.setAttribute('aria-label', t('themeTitle') + ' — ' + t(key));
+  }
+
+  function initTheme() {
+    try { themePref = localStorage.getItem(THEME_KEY) || 'auto'; } catch (e) { /* ignore */ }
+    if (THEMES.indexOf(themePref) === -1) themePref = 'auto';
+    applyTheme();
+
+    dom.themeBtn.addEventListener('click', () => {
+      themePref = THEMES[(THEMES.indexOf(themePref) + 1) % THEMES.length];
+      try { localStorage.setItem(THEME_KEY, themePref); } catch (e) { /* ignore */ }
+      applyTheme();
+    });
+    if (darkQuery) {
+      const onChange = () => { if (themePref === 'auto') applyTheme(); };
+      if (darkQuery.addEventListener) darkQuery.addEventListener('change', onChange);
+      else if (darkQuery.addListener) darkQuery.addListener(onChange);
+    }
+  }
+
   /* ── paste ────────────────────────────────────────────────────────────── */
 
   async function pasteFromClipboard() {
@@ -1358,6 +1401,7 @@
     dom.fetchBtn = $('#fetch-btn');
     dom.exampleBtn = $('#example-btn');
     dom.pasteBtn = $('#paste-btn');
+    dom.themeBtn = $('#theme-btn');
     dom.rail = $('#rail');
     dom.formatSeg = $('#format-seg');
     dom.empty = $('#empty');
@@ -1388,6 +1432,7 @@
   function boot() {
     collect();
     initLang();
+    initTheme();
     buildSwatches();
     selectBg(0);
     selectCard('light', '#ffffff');
