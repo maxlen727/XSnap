@@ -361,6 +361,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .card--ink {
   --c-bg: #131313; --c-fg: #f2efe9; --c-muted: #8d8880;
   --c-line: #2c2a27; --c-edge: rgba(255, 255, 255, 0.22); --c-quote: #1c1b19;
+  --c-tr: #8a9bff;
 }
 
 .card__context {
@@ -457,6 +458,34 @@ ul { list-style: none; margin: 0; padding: 0; }
   overflow-wrap: anywhere;
   margin: 0;
 }
+
+/* translation — set under the original, ruled off, never replacing it */
+.card__tr {
+  margin: -4px 0 16px;
+  padding-top: 11px;
+  border-top: 1px solid var(--c-line);
+}
+.card__tr-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--c-tr, var(--accent));
+  line-height: 1.3;
+  margin-bottom: 6px;
+}
+.card__tr-text {
+  font-size: 17px;
+  line-height: 1.55;
+  letter-spacing: -0.008em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--c-fg);
+}
+.card__tr--quote { margin: 10px 0 0; padding-top: 9px; }
+.card__tr--quote .card__tr-label { font-size: 10.5px; margin-bottom: 4px; }
+.card__tr--quote .card__tr-text { font-size: 14px; }
 
 .card__media { display: flex; flex-wrap: wrap; align-content: flex-start; }
 .card__media img { display: block; object-fit: cover; }

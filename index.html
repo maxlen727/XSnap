@@ -128,6 +128,17 @@
     </section>
 
     <section class="group">
+      <h2 class="group__title" data-i18n="translate">附带翻译</h2>
+      <ul class="spec" id="translate-seg">
+        <li><button type="button" data-value="off" aria-pressed="true"><span data-i18n="translateOff">不附带</span><i></i><b>●</b></button></li>
+        <li><button type="button" data-value="zh" aria-pressed="false"><span>简体中文</span><i></i><b>○</b></button></li>
+        <li><button type="button" data-value="en" aria-pressed="false"><span>English</span><i></i><b>○</b></button></li>
+        <li><button type="button" data-value="ja" aria-pressed="false"><span>日本語</span><i></i><b>○</b></button></li>
+        <li><button type="button" data-value="ko" aria-pressed="false"><span>한국어</span><i></i><b>○</b></button></li>
+      </ul>
+    </section>
+
+    <section class="group">
       <h2 class="group__title" data-i18n="options">选项</h2>
       <ul class="spec" id="opt-list">
         <li><label><span data-i18n="showStats">显示数据</span><i></i>
@@ -180,6 +191,11 @@
 
     <p class="card__text"></p>
 
+    <div class="card__tr" hidden>
+      <div class="card__tr-label"></div>
+      <p class="card__tr-text"></p>
+    </div>
+
     <div class="card__quote" hidden>
       <header class="card__quote-head">
         <img class="card__quote-avatar" alt="" loading="eager" decoding="async">
@@ -187,6 +203,10 @@
         <span class="card__quote-handle"></span>
       </header>
       <p class="card__quote-text"></p>
+      <div class="card__tr card__tr--quote" hidden>
+        <div class="card__tr-label"></div>
+        <p class="card__tr-text"></p>
+      </div>
       <div class="card__quote-media"></div>
     </div>
 

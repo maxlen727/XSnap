@@ -54,6 +54,7 @@
     quality: 3,
     stats: true,
     watermark: true,
+    translate: 'off',
     root: null
   };
 
@@ -171,11 +172,12 @@
     return { user: m[1] || 'i', id: m[2] };
   }
 
-  async function fetchTweet(user, id) {
+  async function fetchTweet(user, id, lang) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 15000);
+    const suffix = lang ? '/' + lang : '';
     try {
-      const res = await fetch(`${API}/${user}/status/${id}`, { signal: ctrl.signal, cache: 'no-store' });
+      const res = await fetch(`${API}/${user}/status/${id}${suffix}`, { signal: ctrl.signal, cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const json = await res.json();
       if (json.code !== 200 || !json.tweet) throw new Error(json.message || 'No tweet in response');
@@ -316,9 +318,110 @@
     cells.forEach((c) => wrap.appendChild(c));
   }
 
+  /* ── translation ──────────────────────────────────────────────────────── */
+
+  /*
+   * FxEmbed translates when the target language is appended to the status
+   * path: /{user}/status/{id}/{lang}. It answers with `tweet.translation`, or
+   * none at all when the post is already in that language. Results are cached
+   * per post and language so flipping the option back and forth is free.
+   */
+  const trCache = new Map();
+
+  function fetchTranslation(user, id, lang) {
+    const key = id + ':' + lang;
+    if (!trCache.has(key)) {
+      const p = fetchTweet(user || 'i', id, lang)
+        .then((tw) => (tw.translation && tw.translation.text ? tw.translation : null))
+        .catch((err) => { trCache.delete(key); throw err; });
+      trCache.set(key, p);
+    }
+    return trCache.get(key);
+  }
+
+  function langName(code, fallback) {
+    if (!code) return fallback || '';
+    try {
+      const dn = new Intl.DisplayNames([state.lang === 'zh' ? 'zh-CN' : 'en'], { type: 'language' });
+      return dn.of(code) || fallback || code;
+    } catch (e) {
+      return fallback || code;
+    }
+  }
+
+  function fillTranslation(box, tr) {
+    if (!tr) { box.hidden = true; return; }
+    const from = langName(tr.source_lang, tr.source_lang_en);
+    box.querySelector('.card__tr-label').textContent = t('trFrom').replace('{lang}', from);
+    box.querySelector('.card__tr-text').textContent = tr.text;
+    box.hidden = false;
+  }
+
+  /* Export waits on these, so a plate is never captured mid-translation. */
+  const trPending = new Set();
+
+  function translateCard(card) {
+    const p = translateCardNow(card);
+    trPending.add(p);
+    p.finally(() => trPending.delete(p));
+    return p;
+  }
+
+  /* Returns 'ok' | 'same' | 'fail' | 'off' for the toast summary. */
+  async function translateCardNow(card) {
+    const lang = state.translate;
+    const main = card.querySelector('.card__tr:not(.card__tr--quote)');
+    const quote = card.querySelector('.card__tr--quote');
+    const core = card.__core;
+
+    if (lang === 'off' || !core) {
+      main.hidden = true;
+      quote.hidden = true;
+      return 'off';
+    }
+
+    const jobs = [];
+    const author = core.author || {};
+    jobs.push(core.text
+      ? fetchTranslation(author.screen_name, core.id, lang).then((tr) => ({ box: main, tr }))
+      : Promise.resolve({ box: main, tr: null }));
+
+    if (core.quote && core.quote.id && core.quote.text) {
+      const qa = core.quote.author || {};
+      jobs.push(fetchTranslation(qa.screen_name, core.quote.id, lang).then((tr) => ({ box: quote, tr })));
+    } else {
+      quote.hidden = true;
+    }
+
+    const results = await Promise.allSettled(jobs);
+    if (state.translate !== lang) return 'off'; // the option moved on while we waited
+
+    let failed = false;
+    let any = false;
+    results.forEach((r) => {
+      if (r.status === 'fulfilled') {
+        fillTranslation(r.value.box, r.value.tr);
+        if (r.value.tr) any = true;
+      } else {
+        failed = true;
+      }
+    });
+    if (failed) return 'fail';
+    return any ? 'ok' : 'same';
+  }
+
+  async function translateAll(quiet) {
+    const cards = Array.from(dom.capture.querySelectorAll('.card'));
+    if (!cards.length) return;
+    const outcomes = await Promise.all(cards.map(translateCard));
+    if (quiet) return;
+    if (outcomes.indexOf('fail') !== -1) toast(t('trFail'), 'error');
+    else if (outcomes.every((o) => o === 'same')) toast(t('trSame'), 'info');
+  }
+
   /* ── card ─────────────────────────────────────────────────────────────── */
 
-  const CARD_VARS = ['--c-bg', '--c-fg', '--c-muted', '--c-line', '--c-edge', '--c-quote'];
+  const CARD_VARS = ['--c-bg', '--c-fg', '--c-muted', '--c-line', '--c-edge', '--c-quote', '--c-tr'];
 
   function applyCardStyle(cardEl) {
     cardEl.className = 'card';
@@ -333,6 +436,7 @@
       cardEl.style.setProperty('--c-line', pal.line);
       cardEl.style.setProperty('--c-edge', pal.edge);
       cardEl.style.setProperty('--c-quote', pal.quote);
+      if (luma(state.card.color) <= 0.42) cardEl.style.setProperty('--c-tr', pal.muted);
     } else if (mode === 'cream' || mode === 'ink') {
       cardEl.classList.add('card--' + mode);
     }
@@ -437,9 +541,16 @@
 
     nodes.forEach((n) => dom.capture.insertBefore(n, before || null));
 
+    card.__core = core;
     card.__media = core.media;
     card.__quoteMedia = core.quote ? core.quote.media : null;
     renderCardMedia(card);
+
+    if (state.translate !== 'off') {
+      translateCard(card).then((o) => {
+        if (o === 'fail') toast(t('trFail'), 'error');
+      });
+    }
 
     return { card, core };
   }
@@ -611,6 +722,7 @@
     dom.capture.classList.toggle('is-hide-stats', !state.stats);
 
     try {
+      if (trPending.size) await Promise.allSettled(Array.from(trPending));
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
       await nextFrame();
       await nextFrame();
@@ -802,6 +914,10 @@
     dom.qualitySync = initSpec(dom.qualitySeg, (v) => {
       state.quality = Number(v);
     });
+    dom.translateSync = initSpec(dom.translateSeg, (v) => {
+      state.translate = v;
+      translateAll(false);
+    });
     dom.layoutSync(state.layout);
     dom.qualitySync(state.quality);
 
@@ -859,6 +975,7 @@
 
     dom.layoutSeg = $('#layout-seg');
     dom.qualitySeg = $('#quality-seg');
+    dom.translateSeg = $('#translate-seg');
 
     dom.optStats = $('#opt-stats');
     dom.optWatermark = $('#opt-watermark');
@@ -885,7 +1002,14 @@
       state
     };
 
-    const deep = new URLSearchParams(location.search).get('url');
+    const params = new URLSearchParams(location.search);
+    const tr = params.get('tr');
+    if (tr && dom.translateSeg.querySelector('[data-value="' + tr + '"]')) {
+      state.translate = tr;
+      dom.translateSync(tr);
+    }
+
+    const deep = params.get('url');
     if (deep) {
       dom.urlInput.value = deep;
       generate(deep);
